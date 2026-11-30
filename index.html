@@ -3291,6 +3291,23 @@ button:disabled{ opacity:.5; cursor:not-allowed!important; }
   <button class="btn gold" onclick="saveEditStudent()">Save Changes</button>
 </div></div>
 
+
+<!-- Transfer Student -->
+<div class="mbg" id="mtr"><div class="modal" style="max-width:460px;">
+  <div class="mhead"><div class="mtitle">🔀 Transfer Student</div><button class="mx" onclick="cm('mtr')" aria-label="Close dialog">✕</button></div>
+  <input type="hidden" id="mtrid">
+  <div style="margin-bottom:.9rem;padding:10px 12px;background:var(--s2);border-radius:7px;font-size:.86rem;color:var(--ink2);line-height:1.7;">
+    Student: <strong id="mtrname" style="color:var(--ink);"></strong><br>
+    Currently in: <strong id="mtrfrom" style="color:var(--gold);"></strong>
+  </div>
+  <div class="fg" style="margin-bottom:.8rem;"><label>Transfer to class</label><select id="mtrcls"><option value="">— Select new class —</option></select></div>
+  <label style="display:flex;align-items:flex-start;gap:8px;font-size:.8rem;color:var(--ink2);margin-bottom:.8rem;cursor:pointer;line-height:1.5;">
+    <input type="checkbox" id="mtratt" checked style="margin-top:3px;"> Also move this student's attendance history to the new class
+  </label>
+  <div style="font-size:.72rem;color:var(--ink3);margin-bottom:1rem;line-height:1.6;">The student keeps their marks, academic code and parent link. They will appear in the new class lists and rankings.</div>
+  <button class="btn gold" onclick="doTransferStudent()">Transfer Student</button>
+</div></div>
+
 <!-- ══ REPORT SETTINGS MODAL ══════════════════════════════════════════ -->
 <div class="mbg" id="mrp"><div class="modal" style="max-width:580px;">
   <div class="mhead">
@@ -9614,7 +9631,7 @@ function renderStudents(){
       +'<td><code style="font-size:.78rem;color:var(--blue);background:rgba(74,143,255,.1);padding:2px 7px;border-radius:4px;">'+esc(s.sid)+'</code></td>'
       +'<td><span style="font-size:.76rem;font-weight:600;color:var(--gold);background:rgba(240,180,41,.1);padding:2px 9px;border-radius:10px;">'+(c?esc(c.name):'—')+'</span></td>'
       +phoneCell
-      +'<td class="admin-only"><div class="brow"><button class="btn sm ghost" data-sid="'+s.id+'" onclick="openEditStudent(this.dataset.sid)">✏️</button><button class="btn sm ghost" data-sid="'+s.id+'" title="Remove registered parent" onclick="manageStudentParent(this.dataset.sid)">👪</button><button class="btn sm red" data-sid="'+s.id+'" onclick="delStudent(this.dataset.sid)">🗑️</button></div></td>'
+      +'<td class="admin-only"><div class="brow"><button class="btn sm ghost" data-sid="'+s.id+'" onclick="openEditStudent(this.dataset.sid)">✏️</button><button class="btn sm ghost" data-sid="'+s.id+'" title="Transfer to another class" onclick="openTransferStudent(this.dataset.sid)">🔀</button><button class="btn sm ghost" data-sid="'+s.id+'" title="Remove registered parent" onclick="manageStudentParent(this.dataset.sid)">👪</button><button class="btn sm red" data-sid="'+s.id+'" onclick="delStudent(this.dataset.sid)">🗑️</button></div></td>'
       +'</tr>';
   });
   tb.innerHTML=html;
@@ -9760,6 +9777,55 @@ function saveEditStudent(){
   addLog('Updated student: '+name);dbSave();renderStudents();renderClasses();cm('mest');
   var rpSt=document.getElementById('rpSt');
   if(rpSt){var opt=rpSt.querySelector('option[value="'+id+'"]');if(opt)opt.textContent=name;}
+}
+
+// ── Transfer a student to another class (admin only) ──
+function openTransferStudent(id){
+  if(!isAdmin()){alert("Only the director can transfer students.");return;}
+  var s=DB.students.find(function(x){return x.id===id;}); if(!s) return;
+  var cur=DB.classes.find(function(c){return c.id===s.classId;});
+  document.getElementById('mtrid').value=id;
+  document.getElementById('mtrname').textContent=s.name;
+  document.getElementById('mtrfrom').textContent=cur?cur.name:'—';
+  document.getElementById('mtrcls').innerHTML='<option value="">— Select new class —</option>'
+    +DB.classes.filter(function(c){return c.id!==s.classId;}).map(function(c){return '<option value="'+c.id+'">'+esc(c.name)+'</option>';}).join('');
+  var a=document.getElementById('mtratt'); if(a) a.checked=true;
+  document.getElementById('mtr').classList.add('open');
+}
+function doTransferStudent(){
+  if(!isAdmin()){alert("Only the director can transfer students.");return;}
+  var id=document.getElementById('mtrid').value;
+  var s=DB.students.find(function(x){return x.id===id;}); if(!s) return;
+  var toId=document.getElementById('mtrcls').value;
+  if(!toId){alert('Please choose the new class.');return;}
+  if(toId===s.classId){alert('The student is already in this class.');return;}
+  var from=DB.classes.find(function(c){return c.id===s.classId;});
+  var to=DB.classes.find(function(c){return c.id===toId;});
+  if(!confirm('Transfer '+s.name+' from '+(from?from.name:'—')+' to '+(to?to.name:'—')+'?')) return;
+  var fromId=s.classId;
+  // Attendance history: move this student's records from the old class days to the new class days
+  var movedDays=0;
+  if((document.getElementById('mtratt')||{}).checked && DB.attendance){
+    var preOld='att_'+fromId+'_', preNew='att_'+toId+'_';
+    Object.keys(DB.attendance).forEach(function(k){
+      if(k.indexOf(preOld)!==0) return;
+      var rec=DB.attendance[k];
+      if(!rec || typeof rec!=='object' || rec[s.id]===undefined) return;
+      var nk=preNew+k.slice(preOld.length);
+      if(!DB.attendance[nk]) DB.attendance[nk]={};
+      DB.attendance[nk][s.id]=rec[s.id];
+      delete rec[s.id];
+      movedDays++;
+    });
+  }
+  s.classId=toId;
+  if(!s.transfers) s.transfers=[];
+  s.transfers.push({from:fromId,to:toId,date:new Date().toISOString().slice(0,10)});
+  try{ auditLog('transfer-student', s.name+' ('+s.id+'): '+(from?from.name:'—')+' → '+(to?to.name:'—')); }catch(e){}
+  addLog('Transferred student: '+s.name+' → '+(to?to.name:''));
+  dbSave(); renderStudents(); try{renderClasses();}catch(e){}
+  cm('mtr');
+  alert('✅ '+s.name+' is now in '+(to?to.name:'the new class')+(movedDays?' ('+movedDays+' attendance day'+(movedDays!==1?'s':'')+' moved).':'.'));
 }
 function addStudent(){
   if(!isAdmin()){alert("Only the director can add students.");return;}
@@ -17711,7 +17777,7 @@ function _fitThenPrint(doc, win, autofit, afterPrint){
   // Watchdog: if anything in the fit pass stalls, still print instead of doing nothing
   wd = setTimeout(doPrint, 10000);
   if(!autofit || !autofit.pageHeightPx){ setTimeout(doPrint, 450); return; }
-  var ph=autofit.pageHeightPx, bf=autofit.baseFontPx||13, bp=autofit.basePadPx||5,
+  var ph=autofit.pageHeightPx-(autofit.safetyPx||0), bf=autofit.baseFontPx||13, bp=autofit.basePadPx||5,
       mnf=autofit.minFontPx||7, mxf=autofit.maxFontPx||18, pw=autofit.pageWidthPx||0;
   function go(){
     var wrap = doc.getElementById('fitWrap');
@@ -17916,7 +17982,7 @@ function _isT3ETCard(){
 // the content is scaled to fill it, and in print the sheet becomes the real page box
 // (100% wide, 100vh tall) so it fills the whole page edge-to-edge on A4 or Letter alike.
 var RC_W = 740, RC_H = 968;     // report cards
-var QA_W = 740, QA_H = 940;     // quiz proclamation lists
+var QA_W = 752, QA_H = 950;     // quiz proclamation lists
 function _fitSheets(doc, sheetCls, fitCls, H){
   var target=H-6;
   [].forEach.call(doc.querySelectorAll('.'+sheetCls), function(sh){
@@ -18031,7 +18097,9 @@ function _qaCss(){
     +'.qph-week{font-size:34px!important;font-weight:900!important;line-height:1.1!important;margin:0 8px!important;}'
     +'.qph-date{display:block!important;font-size:19px!important;font-weight:800!important;margin:1px 0 0!important;line-height:1.2!important;}'
     +'.qph-year{display:block!important;font-size:11px!important;margin:0!important;line-height:1.2!important;}'
-    +'.qp-doneby{text-align:center!important;font-size:18px!important;font-weight:800!important;margin-top:8px!important;color:#000!important;}'
+    +'.qp-doneby{text-align:center!important;font-size:18px!important;font-weight:800!important;margin-top:4px!important;color:#000!important;flex:0 0 auto!important;position:relative;z-index:2;page-break-inside:avoid;break-inside:avoid;}'
+    +'.qp-doneby>div{white-space:nowrap!important;gap:8px!important;padding:0 8px!important;}'
+    +'.qp-doneby img{height:56px!important;max-width:200px!important;width:auto!important;}'
     +'.qp-doneby span{border-bottom:0!important;color:#000!important;}'
     +'</style>';
   var printStyles = '<style>'
@@ -18077,7 +18145,7 @@ function _qaCss(){
     +'html,body{margin:0!important;padding:0!important;background:#fff;}'
     +'.qa-sheet{width:'+QA_W+'px;height:'+QA_H+'px;margin:0 auto;overflow:hidden;position:relative;}'
     +'.qa-fit{transform-origin:0 0;display:flex;flex-direction:column;}'
-    +'@media print{.qa-sheet{width:100%!important;height:calc(100vh - 1px)!important;margin:0!important;page-break-after:always;break-after:page;}'
+    +'@media print{html,body{height:auto!important;}.qa-sheet{width:199mm!important;height:253mm!important;max-height:253mm!important;margin:0 auto!important;overflow:hidden!important;contain:paint;page-break-inside:avoid;break-inside:avoid;page-break-after:always;break-after:page;}'
     +'.qa-sheet:last-child{page-break-after:auto;break-after:auto;}}'
     +'.qa-fit>#qpProclTable{flex:1 1 auto;display:flex;flex-direction:column;}'
     +'#qpProclTable>.card{flex:1 1 auto;display:flex;flex-direction:column;}'
@@ -18282,7 +18350,9 @@ function printQuizProcl(){
     +'.qph-week{font-size:34px!important;font-weight:900!important;line-height:1.1!important;margin:0 8px!important;}'
     +'.qph-date{display:block!important;font-size:19px!important;font-weight:800!important;margin:1px 0 0!important;line-height:1.2!important;}'
     +'.qph-year{display:block!important;font-size:11px!important;margin:0!important;line-height:1.2!important;}'
-    +'.qp-doneby{text-align:center!important;font-size:18px!important;font-weight:800!important;margin-top:8px!important;color:#000!important;}'
+    +'.qp-doneby{text-align:center!important;font-size:18px!important;font-weight:800!important;margin-top:4px!important;color:#000!important;flex:0 0 auto!important;position:relative;z-index:2;page-break-inside:avoid;break-inside:avoid;}'
+    +'.qp-doneby>div{white-space:nowrap!important;gap:8px!important;padding:0 8px!important;}'
+    +'.qp-doneby img{height:56px!important;max-width:200px!important;width:auto!important;}'
     +'.qp-doneby span{border-bottom:0!important;color:#000!important;}'
     +'</style>';
   var PAGE_W_PX = 754;  // Letter portrait, 8mm side margins (199.9mm) at 96dpi — fills the full width
@@ -18297,10 +18367,11 @@ function printQuizProcl(){
     +'#fitWrap{width:'+PAGE_W_PX+'px;margin:0 auto;}'
     // Print-only safety net: whatever the measured height was, the list itself must fill the whole
     // page (rows stretch, "Done by" stays on the bottom line, inside the 17mm bottom margin).
-    +'@media print{#fitWrap{min-height:253mm;display:flex;flex-direction:column;}'
+    +'#fitWrap{display:flex;flex-direction:column;}'
     +'#fitWrap>#qpProclTable{flex:1 1 auto;display:flex;flex-direction:column;}'
-    +'#qpProclTable>.card{flex:1 1 auto;display:flex;flex-direction:column;}'
-    +'#qpProclTable>.card>table{flex:1 1 auto;}}'
+    +'#qpProclTable>.card{flex:1 1 auto;display:flex;flex-direction:column;margin-bottom:0!important;}'
+    +'#qpProclTable>.card>table{flex:1 1 auto;}'
+    +'@media print{#fitWrap{min-height:253mm;}}'
     +'.card{overflow:visible!important;}'
     +'table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:var(--pxf);}'
     +'th,td{border:1px solid #c0c8e0;padding:calc(var(--pxp) + var(--pxv)) calc(var(--pxp) * 1.15)!important;white-space:normal!important;word-wrap:break-word;overflow-wrap:break-word;}'
@@ -18355,7 +18426,7 @@ function printQuizProcl(){
   }
   var fitBody = printStyles + COMPACT_HDR + '<div id="fitWrap">' + _resolveCssVars(content) + '</div>';
   _openPrintWindow(fitBody, false, quizProclTitle, {
-    pageHeightPx: PAGE_H_PX, pageWidthPx: PAGE_W_PX, baseFontPx: 11, basePadPx: 4, minFontPx: 6, maxFontPx: 12.5, stretchRows: true, viewportW: PAGE_W_PX + 32
+    pageHeightPx: PAGE_H_PX, pageWidthPx: PAGE_W_PX, baseFontPx: 11, basePadPx: 4, minFontPx: 6, maxFontPx: 12.5, stretchRows: true, safetyPx: 28, viewportW: PAGE_W_PX + 32
   });
 }
 
