@@ -17982,7 +17982,7 @@ function _isT3ETCard(){
 // the content is scaled to fill it, and in print the sheet becomes the real page box
 // (100% wide, 100vh tall) so it fills the whole page edge-to-edge on A4 or Letter alike.
 var RC_W = 740, RC_H = 968;     // report cards
-var QA_W = 752, QA_H = 950;     // quiz proclamation lists
+var QA_W = 740, QA_H = 940;     // quiz proclamation lists
 function _fitSheets(doc, sheetCls, fitCls, H){
   var target=H-6;
   [].forEach.call(doc.querySelectorAll('.'+sheetCls), function(sh){
@@ -18145,7 +18145,7 @@ function _qaCss(){
     +'html,body{margin:0!important;padding:0!important;background:#fff;}'
     +'.qa-sheet{width:'+QA_W+'px;height:'+QA_H+'px;margin:0 auto;overflow:hidden;position:relative;}'
     +'.qa-fit{transform-origin:0 0;display:flex;flex-direction:column;}'
-    +'@media print{html,body{height:auto!important;}.qa-sheet{width:199mm!important;height:253mm!important;max-height:253mm!important;margin:0 auto!important;overflow:hidden!important;contain:paint;page-break-inside:avoid;break-inside:avoid;page-break-after:always;break-after:page;}'
+    +'@media print{.qa-sheet{width:100%!important;height:calc(100vh - 1px)!important;margin:0!important;page-break-after:always;break-after:page;}'
     +'.qa-sheet:last-child{page-break-after:auto;break-after:auto;}}'
     +'.qa-fit>#qpProclTable{flex:1 1 auto;display:flex;flex-direction:column;}'
     +'#qpProclTable>.card{flex:1 1 auto;display:flex;flex-direction:column;}'
